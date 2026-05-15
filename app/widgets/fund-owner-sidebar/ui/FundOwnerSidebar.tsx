@@ -103,17 +103,6 @@ export function FundOwnerSidebar() {
       <MemoizedSidebarContent collapsed={collapsed} />
 
       <div className="shrink-0 border-t border-gray-100/80 dark:border-slate-700/50 p-2.5 flex flex-col gap-1">
-        <button
-          type="button"
-          onClick={handleLogout}
-          className={cn(
-            "group flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors",
-            collapsed && "justify-center px-2.5"
-          )}
-        >
-          <LogOut className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} />
-          {!collapsed && <span>Logout</span>}
-        </button>
 
         <Button
           variant="ghost"
