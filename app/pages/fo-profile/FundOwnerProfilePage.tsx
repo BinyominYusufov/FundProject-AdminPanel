@@ -1,406 +1,344 @@
-import { useEffect, useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import {
-  Loader2,
-  User as UserIcon,
-  Building2,
-  Lock,
-  ShieldCheck,
-  Clock,
   Save,
+  Upload,
+  CheckCircle2,
+  Clock,
+  ImagePlus,
+  ShieldCheck,
+  FileText,
+  Building2,
+  MapPin,
+  Loader2,
+  ArrowUpRight,
+  AlertCircle,
 } from "lucide-react";
-import apiService, {
-  apiErrorMessage,
-  type FundOwnerProfile,
-  type MeUser,
-} from "~/shared/api/services";
-import { Avatar, AvatarFallback, Button, Skeleton, toast } from "~/shared/ui";
+import { useAppDispatch, useAppSelector } from "~/store/hooks";
+import { updateProfile, uploadVerificationDocument, approveVerification } from "~/features/fund-owner";
+import {
+  useGetFundOwnerProfileQuery,
+  useUpdateFundOwnerProfileMutation,
+} from "~/entities/fund-owner";
+// Added Dialog components to the imports
+import { 
+  Card, CardContent, CardHeader, CardTitle, CardDescription, 
+  Badge, Button, Input,
+} from "~/shared/ui";
 import { cn } from "~/shared/lib/cn";
-import { useAppDispatch } from "~/store/hooks";
-import { markProfileComplete } from "~/features/fund-owner";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 
-function initialsOf(name?: string | null) {
-  if (!name) return "?";
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  return (parts[0]![0]! + parts[1]![0]!).toUpperCase();
-}
-
-function memberSince(iso?: string | null) {
-  if (!iso) return null;
-  return new Date(iso).toLocaleDateString("en-US", {
-    month: "long",
-    year: "numeric",
-  });
-}
-
-const inputClasses =
-  "flex h-10 w-full rounded-xl border border-gray-200 bg-white px-3.5 text-[13px] transition-all placeholder:text-gray-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 focus:border-emerald-300 dark:focus:border-emerald-500/30 focus:outline-none focus:ring-2 focus:ring-emerald-500/20";
-
-function SectionCard({
-  icon,
-  iconBg,
-  iconColor,
-  title,
-  children,
-}: {
-  icon: React.ReactNode;
-  iconBg: string;
-  iconColor: string;
-  title: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="rounded-2xl border border-gray-200/60 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] dark:border-slate-700/50 dark:bg-slate-800 dark:shadow-[0_1px_3px_rgba(0,0,0,0.3)]">
-      <div className="flex items-center gap-3 p-5 pb-0">
-        <div className={cn("flex h-10 w-10 items-center justify-center rounded-xl", iconBg)}>
-          <span className={iconColor}>{icon}</span>
-        </div>
-        <h2 className="text-[16px] font-bold text-gray-900 dark:text-white">{title}</h2>
-      </div>
-      <div className="p-5 pt-5">{children}</div>
-    </section>
-  );
-}
-
-export default function FundOwnerProfilePage() {
+export default function FundOwnerSettingsPage() {
   const dispatch = useAppDispatch();
-  const [profile, setProfile] = useState<FundOwnerProfile | null>(null);
-  const [me, setMe] = useState<MeUser | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const profile = useAppSelector((s) => s.fundOwnerProfile.profile);
+  const verification = useAppSelector((s) => s.fundOwnerProfile.verification);
 
-  // Org name
-  const [orgName, setOrgName] = useState("");
-  const [savingOrg, setSavingOrg] = useState(false);
+  const { data: serverProfile } = useGetFundOwnerProfileQuery();
+  const [saveProfileApi, { isLoading: isSaving }] = useUpdateFundOwnerProfileMutation();
+  const [serverError, setServerError] = useState<string | null>(null);
+  
+  // Modal State
+  const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
 
-  // Account
-  const [username, setUsername] = useState("");
-  const [email, setEmail] = useState("");
-  const [savingAccount, setSavingAccount] = useState(false);
-
-  // Password
-  const [oldPassword, setOldPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [savingPassword, setSavingPassword] = useState(false);
-  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [form, setForm] = useState({
+    organizationName: profile.organizationName,
+    phoneNumber: profile.phoneNumber,
+    about: profile.about,
+    city: profile.city,
+    country: profile.country,
+    street: profile.street,
+    building: profile.building,
+  });
 
   useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      setLoading(true);
-      setError(null);
-      try {
-        const [profileRes, meRes] = await Promise.allSettled([
-          apiService.fundOwner.getProfile(),
-          apiService.users.getMe(),
-        ]);
-        if (cancelled) return;
-        if (profileRes.status === "fulfilled" && profileRes.value) {
-          setProfile(profileRes.value);
-          setOrgName(profileRes.value.name ?? "");
-        }
-        if (meRes.status === "fulfilled") {
-          setMe(meRes.value);
-          setUsername(meRes.value.username ?? "");
-          setEmail(meRes.value.email ?? "");
-        }
-        const failed = [profileRes, meRes].find((r) => r.status === "rejected");
-        if (failed && failed.status === "rejected") {
-          setError(apiErrorMessage(failed.reason, "Failed to load profile"));
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
+    if (serverProfile?.name && !form.organizationName) {
+      setForm((prev) => ({ ...prev, organizationName: serverProfile.name }));
+      dispatch(updateProfile({ organizationName: serverProfile.name }));
+    }
+    if (serverProfile?.verified) {
+      dispatch(approveVerification());
+    }
+  }, [serverProfile, dispatch]);
+
+  const [logoPreview, setLogoPreview] = useState(profile.logoUrl);
+  const [saved, setSaved] = useState(false);
+  const logoInputRef = useRef<HTMLInputElement>(null);
+  const docInputRef = useRef<HTMLInputElement>(null);
+
+  function handleChange(field: string, value: string) {
+    setForm((prev) => ({ ...prev, [field]: value }));
+    setSaved(false);
+  }
+
+  function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (file) {
+      const url = URL.createObjectURL(file);
+      setLogoPreview(url);
+      dispatch(updateProfile({ logoUrl: url }));
+      setSaved(false);
+    }
+  }
+
+  // 1. Initial trigger: Open the modal instead of saving immediately
+  function handleOpenConfirmModal(e: React.FormEvent) {
+    e.preventDefault();
+    setIsConfirmModalOpen(true);
+  }
+
+  // 2. Final action: Executed when user clicks "Confirm" in the modal
+  async function handleConfirmSave() {
+    setIsConfirmModalOpen(false);
+    setServerError(null);
+    try {
+      if (form.organizationName.trim()) {
+        await saveProfileApi({ name: form.organizationName.trim() }).unwrap();
       }
-    }
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  async function handleSaveOrg(e: React.FormEvent) {
-    e.preventDefault();
-    if (!orgName.trim()) {
-      toast.error("Organization name is required");
-      return;
-    }
-    setSavingOrg(true);
-    try {
-      const updated = await apiService.fundOwner.updateProfile({ name: orgName.trim() });
-      setProfile((prev) => ({ ...(prev ?? {}), ...updated } as FundOwnerProfile));
-      dispatch(markProfileComplete({ name: updated.name ?? orgName.trim(), verified: updated.verified }));
-      toast.success("Profile updated");
+      dispatch(updateProfile({ ...form, logoUrl: logoPreview || profile.logoUrl }));
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
     } catch (err) {
-      toast.error(apiErrorMessage(err, "Failed to update profile"));
-    } finally {
-      setSavingOrg(false);
+      const data = (err as { data?: { detail?: string } })?.data;
+      setServerError(data?.detail ?? "Failed to save profile.");
     }
   }
 
-  async function handleSaveAccount(e: React.FormEvent) {
-    e.preventDefault();
-    if (!username.trim()) {
-      toast.error("Username is required");
-      return;
-    }
-    setSavingAccount(true);
-    try {
-      const payload: { username?: string; email?: string | null } = {
-        username: username.trim(),
-      };
-      payload.email = email.trim() ? email.trim() : null;
-      const updated = await apiService.users.updateMe(payload);
-      setMe((prev) => ({ ...(prev ?? {}), ...updated } as MeUser));
-      toast.success("Account updated");
-    } catch (err) {
-      toast.error(apiErrorMessage(err, "Failed to update account"));
-    } finally {
-      setSavingAccount(false);
+  function handleDocUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (file) {
+      const url = URL.createObjectURL(file);
+      dispatch(uploadVerificationDocument({ fileUrl: url, fileName: file.name }));
     }
   }
-
-  async function handleChangePassword(e: React.FormEvent) {
-    e.preventDefault();
-    setPasswordError(null);
-
-    if (newPassword.length < 8) {
-      setPasswordError("Password must be at least 8 characters");
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setPasswordError("Passwords do not match");
-      return;
-    }
-
-    setSavingPassword(true);
-    try {
-      await apiService.changePassword({
-        old_password: oldPassword,
-        new_password: newPassword,
-        confirm_password: confirmPassword,
-      });
-      toast.success("Password changed successfully");
-      setOldPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
-    } catch (err) {
-      setPasswordError(apiErrorMessage(err, "Failed to change password"));
-    } finally {
-      setSavingPassword(false);
-    }
-  }
-
-  if (loading) {
-    return (
-      <div className="space-y-8">
-        <div>
-          <Skeleton className="h-7 w-32" />
-          <Skeleton className="mt-2 h-4 w-64" />
-        </div>
-        <Skeleton className="h-44 w-full rounded-2xl" />
-        <Skeleton className="h-44 w-full rounded-2xl" />
-      </div>
-    );
-  }
-
-  const displayName = profile?.name ?? me?.name ?? "—";
-  const verified = !!profile?.verified;
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-[22px] font-bold tracking-tight text-gray-900 dark:text-white">Profile</h1>
-        <p className="mt-0.5 text-[13px] text-gray-500 dark:text-slate-400">
-          Manage your organization and account settings
-        </p>
+    <div className="max-w-5xl mx-auto space-y-8 pb-12 animate-in fade-in duration-500">
+      
+      {/* Agreement Confirmation Modal */}
+      <Dialog open={isConfirmModalOpen} onOpenChange={setIsConfirmModalOpen}>
+        <DialogContent className="sm:max-w-[425px] rounded-3xl">
+          <DialogHeader className="flex flex-col items-center text-center">
+            <div className="h-12 w-12 rounded-full bg-emerald-100 dark:bg-emerald-500/10 flex items-center justify-center mb-4">
+              <AlertCircle className="h-6 w-6 text-emerald-600" />
+            </div>
+            <DialogTitle className="text-xl font-bold">Save Changes?</DialogTitle>
+            <DialogDescription className="pt-2">
+              By confirming, you agree that the information provided is accurate and represents your organization. Some changes may require re-verification.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex flex-col sm:flex-row gap-2 mt-4">
+            <Button 
+              variant="outline" 
+              onClick={() => setIsConfirmModalOpen(false)}
+              className="rounded-xl flex-1"
+            >
+              Cancel
+            </Button>
+            <Button 
+              onClick={handleConfirmSave}
+              className="rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white flex-1"
+            >
+              Confirm & Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Header Section */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-gray-100 dark:border-slate-800 pb-6">
+        <div>
+          <h1 className="text-3xl font-extrabold tracking-tight text-gray-900 dark:text-white">
+            Settings
+          </h1>
+          <p className="mt-2 text-slate-500 dark:text-slate-400">
+            Configure your organization’s identity and credentials.
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+            {profile.isProfileComplete && (
+                <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-medium border border-emerald-100 dark:border-emerald-500/20">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Profile Complete
+                </div>
+            )}
+        </div>
       </div>
 
-      {error && (
-        <div className="rounded-xl border border-amber-200/60 bg-amber-50 px-4 py-3 text-sm text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
-          {error}
-        </div>
-      )}
-
-      <section className="rounded-2xl border border-gray-200/60 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] dark:border-slate-700/50 dark:bg-slate-800 dark:shadow-[0_1px_3px_rgba(0,0,0,0.3)]">
-        <div className="flex flex-wrap items-center gap-5 p-5">
-          <Avatar className="h-16 w-16">
-            <AvatarFallback className="bg-emerald-500 text-white text-[18px] font-semibold">
-              {initialsOf(displayName)}
-            </AvatarFallback>
-          </Avatar>
-          <div className="min-w-0 flex-1">
-            <p className="text-[22px] font-bold leading-tight text-gray-900 dark:text-white">{displayName}</p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold",
-                  verified
-                    ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
-                    : "bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
-                )}
-              >
-                {verified ? (
-                  <>
-                    <ShieldCheck className="h-3.5 w-3.5" /> Verified
-                  </>
-                ) : (
-                  <>
-                    <Clock className="h-3.5 w-3.5" /> Pending Verification
-                  </>
-                )}
-              </span>
-              {memberSince(profile?.created_at) && (
-                <span className="text-[12px] text-gray-500 dark:text-slate-400">
-                  Member since {memberSince(profile?.created_at)}
-                </span>
-              )}
-              {profile?.id != null && (
-                <span className="text-[12px] text-gray-400 dark:text-slate-500">
-                  Organization ID: {profile.id}
-                </span>
-              )}
+      <form onSubmit={handleOpenConfirmModal} className="space-y-8">
+        {/* Organization Profile Card */}
+        <Card className="overflow-hidden border-none shadow-xl shadow-slate-200/50 dark:shadow-none dark:bg-slate-900/50 backdrop-blur-sm">
+          <CardHeader className="bg-slate-50/50 dark:bg-slate-800/30 pb-8">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-emerald-500 shadow-lg shadow-emerald-500/20">
+                <Building2 className="h-5 w-5 text-white" />
+              </div>
+              <div>
+                <CardTitle className="text-xl">Organization Details</CardTitle>
+                <CardDescription>Visual identity and basic information</CardDescription>
+              </div>
             </div>
-          </div>
-        </div>
-      </section>
+          </CardHeader>
+          <CardContent className="pt-8 space-y-8">
+            {/* Logo Upload Section */}
+            <div className="flex flex-col sm:flex-row items-center gap-8 p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/20 border border-slate-100 dark:border-slate-800">
+              <div className="relative group">
+                <div className={cn(
+                  "h-24 w-24 rounded-3xl overflow-hidden border-4 border-white dark:border-slate-800 shadow-xl transition-transform duration-300 group-hover:scale-105",
+                  !logoPreview && "bg-slate-200 dark:bg-slate-700 flex items-center justify-center"
+                )}>
+                  {logoPreview ? (
+                    <img src={logoPreview} alt="Logo" className="h-full w-full object-cover" />
+                  ) : (
+                    <ImagePlus className="h-8 w-8 text-slate-400" />
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => logoInputRef.current?.click()}
+                  className="absolute -bottom-2 -right-2 p-2 rounded-full bg-emerald-500 text-white shadow-lg hover:bg-emerald-600 transition-colors"
+                >
+                  <Upload className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="text-center sm:text-left space-y-1">
+                <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Organization Logo</h4>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  We recommend a square image of at least 400x400px.<br/>
+                  Supports PNG, JPG or SVG.
+                </p>
+                <input ref={logoInputRef} type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
+              </div>
+            </div>
 
-      <SectionCard
-        icon={<Building2 className="h-5 w-5" />}
-        iconBg="bg-emerald-50 dark:bg-emerald-500/10"
-        iconColor="text-emerald-500"
-        title="Edit Profile"
-      >
-        <form onSubmit={handleSaveOrg} className="space-y-5">
-          <div className="space-y-1.5">
-            <label className="text-[13px] font-medium text-gray-700 dark:text-slate-300">
-              Organization Name
-            </label>
-            <input
-              value={orgName}
-              onChange={(e) => setOrgName(e.target.value)}
-              required
-              className={inputClasses}
-            />
-          </div>
-          <div className="flex justify-end">
-            <Button type="submit" disabled={savingOrg} className="rounded-xl text-[13px] font-semibold h-10 px-5 gap-2">
-              {savingOrg ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              Save Changes
-            </Button>
-          </div>
-        </form>
-      </SectionCard>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="space-y-2">
+                <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">Organization Name</label>
+                <Input
+                  className="rounded-xl border-slate-200 focus:ring-emerald-500/10"
+                  value={form.organizationName}
+                  onChange={(e) => handleChange("organizationName", e.target.value)}
+                  placeholder="e.g. Acme Philanthropy"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">Phone Number</label>
+                <Input
+                  className="rounded-xl border-slate-200 focus:ring-emerald-500/10"
+                  value={form.phoneNumber}
+                  onChange={(e) => handleChange("phoneNumber", e.target.value)}
+                  placeholder="+1 (555) 000-0000"
+                />
+              </div>
+            </div>
 
-      <SectionCard
-        icon={<UserIcon className="h-5 w-5" />}
-        iconBg="bg-blue-50 dark:bg-blue-500/10"
-        iconColor="text-blue-500"
-        title="Account Settings"
-      >
-        <form onSubmit={handleSaveAccount} className="space-y-5">
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label className="text-[13px] font-medium text-gray-700 dark:text-slate-300">Username</label>
-              <input
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                required
-                className={inputClasses}
+            <div className="space-y-2">
+              <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">About the Organization</label>
+              <textarea
+                value={form.about}
+                onChange={(e) => handleChange("about", e.target.value)}
+                placeholder="Briefly describe your mission..."
+                rows={4}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent px-4 py-3 text-sm focus:ring-4 focus:ring-emerald-500/5 focus:border-emerald-500 transition-all outline-none resize-none"
               />
             </div>
-            <div className="space-y-1.5">
-              <label className="text-[13px] font-medium text-gray-700 dark:text-slate-300">Email</label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className={inputClasses}
-                placeholder="you@example.com"
-              />
+          </CardContent>
+        </Card>
+
+        {/* Location Card */}
+        <Card className="border-none shadow-xl shadow-slate-200/50 dark:shadow-none dark:bg-slate-900/50 overflow-hidden">
+          <CardHeader className="bg-slate-50/50 dark:bg-slate-800/30">
+            <div className="flex items-center gap-3">
+               <div className="p-2.5 rounded-xl bg-slate-900 dark:bg-emerald-500 shadow-lg shadow-slate-900/20 dark:shadow-emerald-500/20">
+                <MapPin className="h-5 w-5 text-white" />
+              </div>
+              <div>
+                <CardTitle className="text-xl">Headquarters</CardTitle>
+                <CardDescription>Physical presence and contact region</CardDescription>
+              </div>
             </div>
-          </div>
-          <div className="flex justify-end">
-            <Button
-              type="submit"
-              disabled={savingAccount}
-              className="rounded-xl text-[13px] font-semibold h-10 px-5 gap-2"
+          </CardHeader>
+          <CardContent className="pt-8 grid grid-cols-1 md:grid-cols-2 gap-6">
+             <Input label="City" value={form.city} onChange={(e) => handleChange("city", e.target.value)} />
+             <Input label="Country" value={form.country} onChange={(e) => handleChange("country", e.target.value)} />
+             <Input label="Street Address" value={form.street} onChange={(e) => handleChange("street", e.target.value)} />
+             <Input label="Building/Suite" value={form.building} onChange={(e) => handleChange("building", e.target.value)} />
+          </CardContent>
+        </Card>
+
+        <div className="flex items-center justify-between gap-4">
+          {serverError && (
+            <p className="text-sm font-medium text-red-500 animate-bounce">{serverError}</p>
+          )}
+          <div className="flex-1" />
+          <Button
+            type="submit"
+            disabled={isSaving}
+            className={cn(
+                "h-12 px-8 rounded-2xl text-white font-bold transition-all duration-300 shadow-lg",
+                saved ? "bg-emerald-600 scale-95" : "bg-emerald-500 hover:bg-emerald-600 hover:shadow-emerald-500/25"
+            )}
+          >
+            {isSaving ? <Loader2 className="h-5 w-5 animate-spin" /> : saved ? <CheckCircle2 className="h-5 w-5 mr-2" /> : <Save className="h-5 w-5 mr-2" />}
+            {saved ? "Changes Saved" : "Update Profile"}
+          </Button>
+        </div>
+      </form>
+
+      {/* Verification Card */}
+      <Card className="border-2 border-emerald-100 dark:border-emerald-500/10 shadow-none bg-emerald-50/30 dark:bg-emerald-500/5">
+        <CardHeader>
+            <div className="flex items-center gap-3">
+                <ShieldCheck className="h-6 w-6 text-emerald-600" />
+                <CardTitle>Trust & Verification</CardTitle>
+            </div>
+        </CardHeader>
+        <CardContent>
+          {verification.status === "NONE" ? (
+            <div
+              onClick={() => docInputRef.current?.click()}
+              className="group flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-emerald-200 dark:border-emerald-500/20 bg-white/50 dark:bg-slate-900/50 p-10 cursor-pointer hover:bg-white dark:hover:bg-slate-900 transition-all duration-300"
             >
-              {savingAccount ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              Save Changes
-            </Button>
-          </div>
-        </form>
-      </SectionCard>
-
-      <SectionCard
-        icon={<Lock className="h-5 w-5" />}
-        iconBg="bg-red-50 dark:bg-red-500/10"
-        iconColor="text-red-500"
-        title="Change Password"
-      >
-        <form onSubmit={handleChangePassword} className="space-y-5">
-          <div className="space-y-1.5">
-            <label className="text-[13px] font-medium text-gray-700 dark:text-slate-300">
-              Current Password
-            </label>
-            <input
-              type="password"
-              value={oldPassword}
-              onChange={(e) => setOldPassword(e.target.value)}
-              required
-              autoComplete="current-password"
-              className={inputClasses}
-            />
-          </div>
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label className="text-[13px] font-medium text-gray-700 dark:text-slate-300">
-                New Password
-              </label>
-              <input
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                required
-                minLength={8}
-                autoComplete="new-password"
-                className={inputClasses}
-              />
+              <div className="p-4 rounded-full bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600 mb-4 group-hover:scale-110 transition-transform">
+                <Upload className="h-8 w-8" />
+              </div>
+              <p className="text-base font-bold text-slate-900 dark:text-white">Verify your organization</p>
+              <p className="mt-2 text-sm text-slate-500 text-center max-w-xs leading-relaxed">
+                Upload business registration or tax documents to unlock all features.
+              </p>
             </div>
-            <div className="space-y-1.5">
-              <label className="text-[13px] font-medium text-gray-700 dark:text-slate-300">
-                Confirm New Password
-              </label>
-              <input
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                required
-                minLength={8}
-                autoComplete="new-password"
-                className={inputClasses}
-              />
-            </div>
-          </div>
-          {passwordError && (
-            <div className="rounded-xl border border-red-200/60 bg-red-50 px-4 py-3 text-[13px] text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
-              {passwordError}
+          ) : (
+            <div className={cn(
+                "flex items-center gap-5 p-6 rounded-3xl border shadow-sm transition-all",
+                verification.status === "PENDING" ? "bg-white border-amber-100" : "bg-white border-emerald-100"
+            )}>
+              <div className={cn(
+                "h-14 w-14 flex items-center justify-center rounded-2xl shadow-inner",
+                verification.status === "PENDING" ? "bg-amber-50 text-amber-600" : "bg-emerald-50 text-emerald-600"
+              )}>
+                {verification.status === "PENDING" ? <Clock className="h-7 w-7" /> : <CheckCircle2 className="h-7 w-7" />}
+              </div>
+              <div className="flex-1">
+                <div className="flex items-center gap-2">
+                    <span className="text-lg font-bold text-slate-900">{verification.status === "PENDING" ? "Pending Review" : "Verified"}</span>
+                    <Badge className={verification.status === "PENDING" ? "bg-amber-100 text-amber-700" : "bg-emerald-100 text-emerald-700"}>
+                        {verification.status}
+                    </Badge>
+                </div>
+                <div className="flex items-center gap-2 mt-1 text-slate-500">
+                    <FileText className="h-4 w-4" />
+                    <span className="text-sm font-medium">{verification.fileName}</span>
+                </div>
+              </div>
+              {verification.status === "PENDING" && (
+                <Button variant="ghost" onClick={() => dispatch(approveVerification())} className="text-emerald-600 hover:bg-emerald-50">
+                    Simulate Approval
+                    <ArrowUpRight className="ml-2 h-4 w-4" />
+                </Button>
+              )}
             </div>
           )}
-          <div className="flex justify-end">
-            <Button
-              type="submit"
-              disabled={savingPassword}
-              className="rounded-xl text-[13px] font-semibold h-10 px-5 gap-2"
-            >
-              {savingPassword ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />}
-              Update Password
-            </Button>
-          </div>
-        </form>
-      </SectionCard>
+          <input ref={docInputRef} type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={handleDocUpload} className="hidden" />
+        </CardContent>
+      </Card>
     </div>
   );
 }
